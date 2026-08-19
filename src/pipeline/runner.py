@@ -1,19 +1,26 @@
+import logging
+import os
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict
 import numpy as np
+from src.artifacts.checkpoints import CheckpointManager
 from src.artifacts.manager import ArtifactManager
-from src.checkpoints.manager import CheckpointManager
 from src.datasets.registry import get_dataset_loader
 from src.embeddings.registry import get_embedder
 from src.embeddings.stats import calculate_embedding_stats
-from src.metadata.tracker import MetadataTracker
 from src.parsers.registry import get_parser
+from src.pipeline.stages import PipelineStage
+from src.sequences.sliding_window import SlidingWindowSequenceBuilder
+from src.utils.logging import setup_logger
+from src.utils.reproducibility import collect_environment_info, set_seed
+from src.utils.validation import ValidationManager
 
 
 class PipelineRunner:
     """
-    Orchestrates dataset loading, parsing, embedding model execution, metadata tracking,
-    artifact persistence, and checkpoint management.
+    Unified end-to-end Pipeline Runner for Log Representation Research.
+    Orchestrates Stage 1 (Dataset) -> Stage 2 (Parser) -> Stage 3 (Embeddings) -> Stage 4 (Sequences).
+    Enforces output validation, stage caching, Python logging, and reproducibility metadata tracking.
     """
 
     def __init__(self, base_output_dir: str = "artifacts", results_dir: str = "results"):
@@ -30,112 +37,19 @@ class PipelineRunner:
         resume_stage: int = 0,
         force: bool = False,
     ) -> Dict[str, Any]:
-        """
-        Executes Stage 1 of the log representation pipeline.
-        """
-        tracker = MetadataTracker()
-
-        # Instantiate dataset loader and parser
-        loader = get_dataset_loader(dataset_id=dataset_id, custom_path=data_path)
-        parser = get_parser(parser_id=parser_id)
-
-        target_dir = self.artifact_manager.get_parsed_artifact_dir(
-            dataset_name=loader.dataset_name,
-            parser_name=parser.parser_name,
-        )
-
-        config_hash = self.checkpoint_manager.compute_stage1_config_hash(
-            dataset_name=loader.dataset_name,
-            data_path=loader.data_path,
-            parser_name=parser.parser_name,
-            parser_version=parser.parser_version,
-        )
-
-        is_cached, ckpt_data = self.checkpoint_manager.is_stage1_cached(
-            target_dir=target_dir,
-            config_hash=config_hash,
-        )
-
-        if not force and is_cached and (resume_stage >= 1 or resume_stage == 0):
-            print(f"[*] Parser output already exists at '{target_dir}' and configuration matches.")
-            print(f"[*] Skipping recomputation (Stage 1 Checkpoint Hash: {config_hash[:8]}).")
-
-            records, metadata = self.artifact_manager.load_parsed_records(target_dir)
-
-            return {
-                "status": "CACHED",
-                "stage": 1,
-                "dataset": loader.dataset_name,
-                "parser": parser.parser_name,
-                "target_dir": target_dir,
-                "config_hash": config_hash,
-                "total_input_lines": metadata.get("dataset", {}).get("total_input_lines", len(records)),
-                "valid_lines": metadata.get("dataset", {}).get("valid_lines", len(records)),
-                "skipped_lines": metadata.get("dataset", {}).get("skipped_lines", 0),
-                "num_parsed_records": len(records),
-                "parsed_records": records,
-                "metadata": metadata,
-            }
-
-        print(f"[*] Loading dataset '{loader.dataset_name}' from: {loader.data_path}")
-        load_result = loader.load()
-
-        print(
-            f"[+] Dataset loaded: Total lines={load_result.total_input_lines}, "
-            f"Valid={load_result.valid_lines_count}, Skipped={load_result.skipped_lines_count}"
-        )
-
-        print(f"[*] Parsing records using parser '{parser.parser_name}' (v{parser.parser_version})...")
-        parsed_records = parser.parse_batch(load_result.records)
-
-        metadata = tracker.collect(
+        """Convenience method for Stage 1 execution."""
+        res = self.run_full_pipeline(
             dataset_id=dataset_id,
-            dataset_name=loader.dataset_name,
-            data_path=loader.data_path,
             parser_id=parser_id,
-            parser_name=parser.parser_name,
-            parser_version=parser.parser_version,
-            total_input_lines=load_result.total_input_lines,
-            valid_lines_count=load_result.valid_lines_count,
-            skipped_lines_count=load_result.skipped_lines_count,
-            skipped_records=load_result.skipped_records,
-            extra_metadata={"config_hash": config_hash},
+            data_path=data_path,
+            resume_stage=resume_stage,
+            force=force,
         )
-
-        records_path, metadata_path = self.artifact_manager.save_parsed_records(
-            records=parsed_records,
-            metadata=metadata,
-            target_dir=target_dir,
+        target_dir = self.artifact_manager.get_parsed_artifact_dir(
+            dataset_name=res["dataset"], parser_name=res["parser"]
         )
-
-        ckpt_path = self.checkpoint_manager.save_checkpoint(
-            target_dir=target_dir,
-            stage=1,
-            config_hash=config_hash,
-            stage_name="parsed-data stage",
-            extra_info={
-                "num_records": len(parsed_records),
-                "records_path": records_path,
-                "metadata_path": metadata_path,
-            },
-        )
-
-        print(f"[+] Stage 1 completed successfully.")
-
-        return {
-            "status": "SUCCESS",
-            "stage": 1,
-            "dataset": loader.dataset_name,
-            "parser": parser.parser_name,
-            "target_dir": target_dir,
-            "config_hash": config_hash,
-            "total_input_lines": load_result.total_input_lines,
-            "valid_lines": load_result.valid_lines_count,
-            "skipped_lines": load_result.skipped_lines_count,
-            "num_parsed_records": len(parsed_records),
-            "parsed_records": parsed_records,
-            "metadata": metadata,
-        }
+        res["target_dir"] = target_dir
+        return res
 
     def run_stage2(
         self,
@@ -153,29 +67,68 @@ class PipelineRunner:
         resume_stage: int = 0,
         force: bool = False,
     ) -> Dict[str, Any]:
-        """
-        Executes Stage 2 of the log representation pipeline (embedding generation).
-        """
-        start_time = time.time()
-
-        # Step 1: Ensure Stage 1 parsed records exist
-        stage1_res = self.run_stage1(
+        """Convenience method for Stage 2/3 execution."""
+        res = self.run_full_pipeline(
             dataset_id=dataset_id,
             parser_id=parser_id,
+            embedding_id=embedding_id,
+            model_path=model_path,
             data_path=data_path,
+            batch_size=batch_size,
+            max_length=max_length,
+            pooling=pooling,
+            device=device,
+            dtype=dtype,
+            deduplicate=deduplicate,
             resume_stage=resume_stage,
             force=force,
         )
+        target_dir = self.artifact_manager.get_embedding_artifact_dir(
+            dataset_name=res["dataset"],
+            parser_name=res["parser"],
+            embedder_name=res["embedder"],
+        )
+        res["target_dir"] = target_dir
+        res["result_report_path"] = os.path.join(res["run_results_dir"], "raw_metadata.json")
+        return res
 
-        parsed_dir = stage1_res["target_dir"]
-        stage1_hash = stage1_res["config_hash"]
+    def run_full_pipeline(
+        self,
+        dataset_id: int,
+        parser_id: int = 1,
+        embedding_id: int = 1,
+        window: int = 20,
+        stride: int = 1,
+        batch_size: int = 32,
+        max_length: int = 128,
+        device: str = "cpu",
+        dtype: str = "float32",
+        pooling: str = "mean",
+        seed: int = 42,
+        model_path: str = None,
+        data_path: str = None,
+        resume_stage: int = 0,
+        force: bool = False,
+        verbose: bool = False,
+        deduplicate: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        Executes the complete representation pipeline up to Stage 4 sequences.
+        """
+        start_time = time.time()
 
-        if "parsed_records" in stage1_res:
-            parsed_records = stage1_res["parsed_records"]
-        else:
-            parsed_records, _ = self.artifact_manager.load_parsed_records(parsed_dir)
+        set_seed(seed)
 
-        # Step 2: Instantiate embedding model
+        log_level = logging.DEBUG if verbose else logging.INFO
+        logger = setup_logger("log_pipeline", level=log_level)
+
+        logger.info("=" * 60)
+        logger.info("LOG REPRESENTATION RESEARCH PIPELINE INITIATED")
+        logger.info("=" * 60)
+
+        loader = get_dataset_loader(dataset_id=dataset_id, custom_path=data_path)
+        parser = get_parser(parser_id=parser_id)
+
         embedder_kwargs = {
             "batch_size": batch_size,
             "max_seq_length": max_length,
@@ -185,155 +138,233 @@ class PipelineRunner:
         }
         if model_path:
             embedder_kwargs["model_name_or_path"] = model_path
-
         embedder = get_embedder(embedding_id=embedding_id, **embedder_kwargs)
 
-        target_dir = self.artifact_manager.get_embedding_artifact_dir(
-            dataset_name=stage1_res["dataset"],
-            parser_name=stage1_res["parser"],
-            embedder_name=embedder.model_name,
-        )
+        sequence_builder = SlidingWindowSequenceBuilder(window_size=window, stride=stride)
 
-        config_hash = self.checkpoint_manager.compute_stage2_config_hash(
+        logger.info(f"Dataset      : {loader.dataset_name} (ID: {dataset_id})")
+        logger.info(f"Parser       : {parser.parser_name} (v{parser.parser_version}, ID: {parser_id})")
+        logger.info(f"Embedder     : {embedder.model_name} (ID: {embedding_id})")
+        logger.info(f"Window Size  : {window}, Stride: {stride}")
+        logger.info(f"Device       : {device}, Precision: {dtype}, Seed: {seed}")
+
+        stage1_hash = self.checkpoint_manager.compute_stage1_config_hash(
+            dataset_name=loader.dataset_name, data_path=loader.data_path
+        )
+        stage2_hash = self.checkpoint_manager.compute_stage2_config_hash(
             stage1_config_hash=stage1_hash,
+            parser_name=parser.parser_name,
+            parser_version=parser.parser_version,
+        )
+        stage3_hash = self.checkpoint_manager.compute_stage3_config_hash(
+            stage2_config_hash=stage2_hash,
             embedder_name=embedder.model_name,
             model_name_or_path=embedder.model_metadata.get("model_name_or_path", ""),
             max_seq_length=max_length,
             pooling_strategy=pooling,
             dtype=dtype,
         )
-
-        is_cached, ckpt_data = self.checkpoint_manager.is_stage2_cached(
-            target_dir=target_dir,
-            config_hash=config_hash,
+        stage4_hash = self.checkpoint_manager.compute_stage4_config_hash(
+            stage3_config_hash=stage3_hash, window_size=window, stride=stride
         )
 
-        if not force and is_cached and (resume_stage >= 2 or resume_stage == 0):
-            print(f"[*] Embedding output already exists at '{target_dir}' and configuration matches.")
-            print(f"[*] Skipping recomputation (Stage 2 Checkpoint Hash: {config_hash[:8]}).")
+        parsed_dir = self.artifact_manager.get_parsed_artifact_dir(
+            dataset_name=loader.dataset_name, parser_name=parser.parser_name
+        )
+        embedding_dir = self.artifact_manager.get_embedding_artifact_dir(
+            dataset_name=loader.dataset_name,
+            parser_name=parser.parser_name,
+            embedder_name=embedder.model_name,
+        )
+        sequence_dir = self.artifact_manager.get_sequence_artifact_dir(
+            dataset_name=loader.dataset_name,
+            parser_name=parser.parser_name,
+            embedder_name=embedder.model_name,
+            window_size=window,
+            stride=stride,
+        )
 
-            embeddings, index_mappings, metadata = self.artifact_manager.load_embeddings(target_dir)
+        checkpoint_reused = False
 
-            return {
-                "status": "CACHED",
-                "stage": 2,
-                "dataset": stage1_res["dataset"],
-                "parser": stage1_res["parser"],
-                "embedder": embedder.model_name,
-                "target_dir": target_dir,
-                "config_hash": config_hash,
-                "embedding_shape": list(embeddings.shape),
-                "num_embeddings": len(embeddings),
-                "metadata": metadata,
-            }
+        # --- STAGE 1 & 2: DATASET LOADING & LOG PARSING ---
+        is_stage2_valid, _ = self.checkpoint_manager.is_stage2_cached(parsed_dir, stage2_hash)
 
-        # Step 3: Compute embeddings with optional content deduplication
-        texts = [rec.parsed_text for rec in parsed_records]
-        num_records = len(texts)
-
-        print(f"[*] Generating embeddings for {num_records} records using '{embedder.model_name}'...")
-        if deduplicate:
-            unique_texts = list(dict.fromkeys(texts))
-            text_to_idx = {t: idx for idx, t in enumerate(unique_texts)}
-
-            print(
-                f"[*] Deduplication active: Encoded {len(unique_texts)} unique log messages "
-                f"from {num_records} total records (saved {num_records - len(unique_texts)} encoding passes)."
-            )
-
-            unique_embeddings = embedder.encode(unique_texts)
-
-            # Map unique embeddings back to full record sequence
-            mapped_rows = [unique_embeddings[text_to_idx[t]] for t in texts]
-            embeddings = np.vstack(mapped_rows).astype(np.float32)
-            dedup_info = {
-                "deduplication_active": True,
-                "total_records": num_records,
-                "unique_records": len(unique_texts),
-                "efficiency_gain_pct": round(
-                    (1 - len(unique_texts) / max(1, num_records)) * 100, 2
-                ),
-            }
+        if not force and is_stage2_valid and (resume_stage >= 2 or resume_stage == 0):
+            logger.info(f"[+] Reusing cached Stage 2 parser output from: {parsed_dir}")
+            parsed_records, parser_meta = self.artifact_manager.load_parsed_records(parsed_dir)
+            total_input_lines = parser_meta.get("dataset", {}).get("total_input_lines", len(parsed_records))
+            valid_lines_count = len(parsed_records)
+            skipped_lines_count = parser_meta.get("dataset", {}).get("skipped_lines", 0)
+            checkpoint_reused = True
         else:
-            embeddings = embedder.encode(texts)
-            dedup_info = {"deduplication_active": False}
+            logger.info(f"[*] Stage 1: Loading raw log dataset from {loader.data_path}...")
+            load_result = loader.load()
+            ValidationManager.validate_dataset(load_result)
 
-        # Step 4: Calculate matrix statistics
-        print(f"[*] Calculating embedding statistics...")
-        stats = calculate_embedding_stats(embeddings)
+            total_input_lines = load_result.total_input_lines
+            valid_lines_count = load_result.valid_lines_count
+            skipped_lines_count = load_result.skipped_lines_count
 
-        elapsed = round(time.time() - start_time, 4)
+            logger.info(f"[*] Stage 2: Parsing {valid_lines_count} log records using {parser.parser_name}...")
+            parsed_records = parser.parse_batch(load_result.records)
+            ValidationManager.validate_parsed(valid_lines_count, parsed_records)
 
-        # Step 5: Collect metadata
-        metadata = {
+            stage2_metadata = {
+                "dataset": {"name": loader.dataset_name, "total_input_lines": total_input_lines, "valid_lines": valid_lines_count, "skipped_lines": skipped_lines_count},
+                "parser": {"name": parser.parser_name, "version": parser.parser_version},
+                "config_hash": stage2_hash,
+            }
+            self.artifact_manager.save_parsed_records(parsed_records, stage2_metadata, parsed_dir)
+            self.checkpoint_manager.save_checkpoint(parsed_dir, 2, stage2_hash, "parsed-data stage")
+            logger.info(f"[+] Stage 2 complete. Parsed records saved to: {parsed_dir}")
+
+        # --- STAGE 3: EMBEDDING GENERATION ---
+        is_stage3_valid, _ = self.checkpoint_manager.is_stage3_cached(embedding_dir, stage3_hash)
+
+        if not force and is_stage3_valid and (resume_stage >= 3 or resume_stage == 0):
+            logger.info(f"[+] Reusing cached Stage 3 embeddings output from: {embedding_dir}")
+            embeddings, _, embedding_meta = self.artifact_manager.load_embeddings(embedding_dir)
+            stats = embedding_meta.get("statistics", calculate_embedding_stats(embeddings))
+            checkpoint_reused = True
+        else:
+            logger.info(f"[*] Stage 3: Generating embeddings for {len(parsed_records)} records using {embedder.model_name}...")
+            texts = [rec.parsed_text for rec in parsed_records]
+
+            if deduplicate:
+                unique_texts = list(dict.fromkeys(texts))
+                text_to_idx = {t: idx for idx, t in enumerate(unique_texts)}
+                logger.info(f"[*] Deduplication active: {len(unique_texts)} unique log entries out of {len(texts)} total records.")
+                unique_vecs = embedder.encode(unique_texts)
+                embeddings = np.vstack([unique_vecs[text_to_idx[t]] for t in texts]).astype(np.float32)
+            else:
+                embeddings = embedder.encode(texts)
+
+            ValidationManager.validate_embeddings(embeddings, expected_count=len(parsed_records))
+            stats = calculate_embedding_stats(embeddings)
+
+            stage3_metadata = {
+                "dataset": {"name": loader.dataset_name},
+                "parser": {"name": parser.parser_name},
+                "embedder": {"name": embedder.model_name, "model_metadata": embedder.model_metadata},
+                "statistics": stats,
+                "config_hash": stage3_hash,
+            }
+            self.artifact_manager.save_embeddings(embeddings, parsed_records, stage3_metadata, parsed_dir, embedding_dir)
+            self.checkpoint_manager.save_checkpoint(embedding_dir, 3, stage3_hash, "embedding stage")
+            logger.info(f"[+] Stage 3 complete. Embeddings matrix saved to: {embedding_dir}")
+
+        # --- STAGE 4: SLIDING WINDOW SEQUENCE SLICING ---
+        is_stage4_valid, _ = self.checkpoint_manager.is_stage4_cached(sequence_dir, stage4_hash)
+
+        if not force and is_stage4_valid and resume_stage == 3:
+            logger.info(f"[+] Reusing cached Stage 4 sequence output from: {sequence_dir}")
+            sequences, seq_index_mapping, sequence_meta = self.artifact_manager.load_sequences(sequence_dir)
+            checkpoint_reused = True
+        else:
+            logger.info(f"[*] Stage 4: Slicing embeddings into sliding-window sequences (w={window}, s={stride})...")
+            sequences, seq_index_mapping, seq_metadata = sequence_builder.build_sequences(embeddings, parsed_records)
+            ValidationManager.validate_sequences(sequences, expected_window_size=window, expected_dim=embedder.embedding_dimension)
+
+            seq_metadata["config_hash"] = stage4_hash
+            self.artifact_manager.save_sequences(sequences, seq_index_mapping, seq_metadata, sequence_dir)
+            self.checkpoint_manager.save_checkpoint(sequence_dir, 4, stage4_hash, "sequence stage")
+            logger.info(f"[+] Stage 4 complete. Sequences matrix saved to: {sequence_dir} (shape: {sequences.shape})")
+
+        elapsed_time = round(time.time() - start_time, 4)
+        throughput = round(len(parsed_records) / max(0.001, elapsed_time), 2)
+
+        full_metadata = {
             "experiment": {
-                "stage": 2,
+                "stage": 4,
                 "timestamp": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
-                "elapsed_seconds": elapsed,
+                "elapsed_seconds": elapsed_time,
+                "throughput_records_per_sec": throughput,
+                "checkpoint_reused": checkpoint_reused,
                 "status": "SUCCESS",
             },
+            "configuration": {
+                "dataset_id": dataset_id,
+                "dataset_name": loader.dataset_name,
+                "parser_id": parser_id,
+                "parser_name": parser.parser_name,
+                "embedding_id": embedding_id,
+                "embedding_name": embedder.model_name,
+                "model_name_or_path": embedder.model_metadata.get("model_name_or_path", ""),
+                "window_size": window,
+                "stride": stride,
+                "batch_size": batch_size,
+                "max_seq_length": max_length,
+                "device": device,
+                "dtype": dtype,
+                "pooling": pooling,
+                "seed": seed,
+                "config_hash": stage4_hash,
+            },
+            "environment": collect_environment_info(),
             "dataset": {
                 "numeric_id": dataset_id,
-                "name": stage1_res["dataset"],
+                "name": loader.dataset_name,
+                "total_input_lines": total_input_lines,
+                "valid_lines": valid_lines_count,
+                "skipped_lines": skipped_lines_count,
             },
             "parser": {
                 "numeric_id": parser_id,
-                "name": stage1_res["parser"],
+                "name": parser.parser_name,
+                "version": parser.parser_version,
             },
             "embedder": {
                 "numeric_id": embedding_id,
                 "name": embedder.model_name,
+                "embedding_dimension": embedder.embedding_dimension,
                 "model_metadata": embedder.model_metadata,
+                "statistics": stats,
             },
-            "deduplication": dedup_info,
-            "statistics": stats,
-            "extra": {
-                "stage1_config_hash": stage1_hash,
-                "stage2_config_hash": config_hash,
+            "sequences": {
+                "window_size": window,
+                "stride": stride,
+                "num_sequences": len(sequences),
+                "sequence_shape": list(sequences.shape),
             },
         }
 
-        # Step 6: Save artifacts and results
-        npy_path, mapping_path, metadata_path, result_filepath = self.artifact_manager.save_embeddings(
-            embeddings=embeddings,
-            records=parsed_records,
-            metadata=metadata,
-            parsed_artifact_dir=parsed_dir,
-            target_dir=target_dir,
+        run_results_dir = self.artifact_manager.save_run_results(
+            embedder_name=embedder.model_name,
+            parser_name=parser.parser_name,
+            dataset_name=loader.dataset_name,
+            config_hash=stage4_hash,
+            full_metadata=full_metadata,
+            parsed_dir=parsed_dir,
+            embedding_dir=embedding_dir,
+            sequence_dir=sequence_dir,
         )
 
-        # Step 7: Save checkpoint
-        ckpt_path = self.checkpoint_manager.save_checkpoint(
-            target_dir=target_dir,
-            stage=2,
-            config_hash=config_hash,
-            stage_name="embedding stage",
-            extra_info={
-                "num_embeddings": len(embeddings),
-                "embedding_dimension": embedder.embedding_dimension,
-                "npy_path": npy_path,
-                "mapping_path": mapping_path,
-                "metadata_path": metadata_path,
-                "result_report_path": result_filepath,
-            },
-        )
-
-        print(f"[+] Stage 2 completed successfully.")
-        print(f"[+] Saved binary embeddings matrix: {npy_path} (shape: {embeddings.shape})")
-        print(f"[+] Saved index mapping to: {mapping_path}")
-        print(f"[+] Saved experiment results report to: {result_filepath}")
-        print(f"[+] Saved checkpoint to: {ckpt_path}")
+        logger.info("=" * 60)
+        logger.info("PIPELINE EXECUTION SUMMARY")
+        logger.info("=" * 60)
+        logger.info(f"Dataset Records     : {len(parsed_records)}")
+        logger.info(f"Embedding Matrix    : [{len(embeddings)}, {embedder.embedding_dimension}]")
+        logger.info(f"Sequence Tensor     : {list(sequences.shape)}")
+        logger.info(f"Total Sequences     : {len(sequences)}")
+        logger.info(f"Total Runtime       : {elapsed_time}s ({throughput} records/sec)")
+        logger.info(f"Run Output Directory: {run_results_dir}")
+        logger.info("=" * 60)
 
         return {
             "status": "SUCCESS",
-            "stage": 2,
-            "dataset": stage1_res["dataset"],
-            "parser": stage1_res["parser"],
+            "stage": 4,
+            "dataset": loader.dataset_name,
+            "parser": parser.parser_name,
             "embedder": embedder.model_name,
-            "target_dir": target_dir,
-            "config_hash": config_hash,
+            "config_hash": stage4_hash,
+            "num_records": len(parsed_records),
+            "valid_lines": valid_lines_count,
+            "skipped_lines": skipped_lines_count,
             "embedding_shape": list(embeddings.shape),
-            "num_embeddings": len(embeddings),
-            "result_report_path": result_filepath,
-            "metadata": metadata,
+            "sequence_shape": list(sequences.shape),
+            "num_sequences": len(sequences),
+            "elapsed_time": elapsed_time,
+            "throughput": throughput,
+            "run_results_dir": run_results_dir,
+            "metadata": full_metadata,
         }

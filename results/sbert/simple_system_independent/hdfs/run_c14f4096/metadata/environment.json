@@ -1,0 +1,15 @@
+{
+  "python_version": "3.12.4 (v3.12.4:8e8a4baf65, Jun  6 2024, 17:33:18) [Clang 13.0.0 (clang-1300.0.29.30)]",
+  "platform": "macOS-26.5.2-arm64-arm-64bit",
+  "os": "darwin",
+  "torch_version": "2.11.0",
+  "cuda_available": false,
+  "cuda_version": null,
+  "git_commit_hash": "6e57c1310b8545fc41fe45b6512541158b28b877",
+  "packages": {
+    "numpy": "2.4.4",
+    "transformers": "5.4.0",
+    "torch": "2.11.0",
+    "sentence_transformers": "not_installed"
+  }
+}

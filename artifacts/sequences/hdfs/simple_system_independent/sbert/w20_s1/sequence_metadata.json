@@ -1,0 +1,14 @@
+{
+  "strategy": "sliding_window",
+  "window_size": 20,
+  "stride": 1,
+  "embedding_dimension": 384,
+  "num_input_vectors": 398,
+  "num_sequences": 379,
+  "sequence_shape": [
+    379,
+    20,
+    384
+  ],
+  "config_hash": "c14f4096d67c122a23aea67aa9c660d7"
+}

@@ -1,29 +1,13 @@
 {
-  "experiment": {
-    "timestamp": "2026-08-19 08:04:36 UTC",
-    "elapsed_seconds": 0.0022,
-    "status": "SUCCESS"
-  },
-  "environment": {
-    "python_version": "3.14.3 (main, Feb  3 2026, 15:32:20) [Clang 17.0.0 (clang-1700.6.3.2)]",
-    "platform": "macOS-26.5.2-arm64-arm-64bit-Mach-O",
-    "os": "darwin"
-  },
   "dataset": {
-    "numeric_id": 1,
     "name": "hdfs",
-    "path": "data/HDFS/HDFS_2k.log",
     "total_input_lines": 398,
     "valid_lines": 398,
-    "skipped_lines": 0,
-    "skipped_records_sample": []
+    "skipped_lines": 0
   },
   "parser": {
-    "numeric_id": 1,
     "name": "simple_system_independent",
     "version": "1.0"
   },
-  "extra": {
-    "config_hash": "111dcdfd15ba63f5914a4039683350d7"
-  }
+  "config_hash": "159f471250e8c3385c0f127299ce22e3"
 }

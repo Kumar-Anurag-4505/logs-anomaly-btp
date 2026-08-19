@@ -1,0 +1,101 @@
+{
+  "experiment": {
+    "stage": 4,
+    "timestamp": "2026-08-19 10:22:17 UTC",
+    "elapsed_seconds": 5.7647,
+    "throughput_records_per_sec": 69.04,
+    "checkpoint_reused": false,
+    "status": "SUCCESS"
+  },
+  "configuration": {
+    "dataset_id": 1,
+    "dataset_name": "hdfs",
+    "parser_id": 1,
+    "parser_name": "simple_system_independent",
+    "embedding_id": 1,
+    "embedding_name": "sbert",
+    "model_name_or_path": "sentence-transformers/all-MiniLM-L6-v2",
+    "window_size": 20,
+    "stride": 1,
+    "batch_size": 32,
+    "max_seq_length": 128,
+    "device": "cpu",
+    "dtype": "float32",
+    "pooling": "mean",
+    "seed": 42,
+    "config_hash": "c14f4096d67c122a23aea67aa9c660d7"
+  },
+  "environment": {
+    "python_version": "3.12.4 (v3.12.4:8e8a4baf65, Jun  6 2024, 17:33:18) [Clang 13.0.0 (clang-1300.0.29.30)]",
+    "platform": "macOS-26.5.2-arm64-arm-64bit",
+    "os": "darwin",
+    "torch_version": "2.11.0",
+    "cuda_available": false,
+    "cuda_version": null,
+    "git_commit_hash": "6e57c1310b8545fc41fe45b6512541158b28b877",
+    "packages": {
+      "numpy": "2.4.4",
+      "transformers": "5.4.0",
+      "torch": "2.11.0",
+      "sentence_transformers": "not_installed"
+    }
+  },
+  "dataset": {
+    "numeric_id": 1,
+    "name": "hdfs",
+    "total_input_lines": 398,
+    "valid_lines": 398,
+    "skipped_lines": 0
+  },
+  "parser": {
+    "numeric_id": 1,
+    "name": "simple_system_independent",
+    "version": "1.0"
+  },
+  "embedder": {
+    "numeric_id": 1,
+    "name": "sbert",
+    "embedding_dimension": 384,
+    "model_metadata": {
+      "model_name": "sbert",
+      "model_name_or_path": "sentence-transformers/all-MiniLM-L6-v2",
+      "batch_size": 32,
+      "max_seq_length": 128,
+      "pooling_strategy": "mean",
+      "device": "cpu",
+      "dtype": "float32",
+      "embedding_dimension": 384,
+      "note": "Default model is sentence-transformers/all-MiniLM-L6-v2, configurable via --model-path"
+    },
+    "statistics": {
+      "num_vectors": 398,
+      "embedding_dimension": 384,
+      "nan_count": 0,
+      "inf_count": 0,
+      "zero_vector_count": 0,
+      "l2_norm_stats": {
+        "mean": 5.972858905792236,
+        "std": 0.576698899269104,
+        "min": 4.4181718826293945,
+        "max": 7.705988883972168
+      },
+      "sample_cosine_similarity": {
+        "sample_size": 100,
+        "mean": 0.6150428056716919,
+        "std": 0.16433751583099365,
+        "min": 0.2888002395629883,
+        "max": 1.000000238418579
+      }
+    }
+  },
+  "sequences": {
+    "window_size": 20,
+    "stride": 1,
+    "num_sequences": 379,
+    "sequence_shape": [
+      379,
+      20,
+      384
+    ]
+  }
+}
