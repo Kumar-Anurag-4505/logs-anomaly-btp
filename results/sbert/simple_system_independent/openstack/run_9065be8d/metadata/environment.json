@@ -5,7 +5,7 @@
   "torch_version": "2.11.0",
   "cuda_available": false,
   "cuda_version": null,
-  "git_commit_hash": "6e57c1310b8545fc41fe45b6512541158b28b877",
+  "git_commit_hash": "feb2975cf4536fd84a0fa1a4b5d67e0ed7956b00",
   "packages": {
     "numpy": "2.4.4",
     "transformers": "5.4.0",

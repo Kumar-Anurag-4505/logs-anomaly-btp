@@ -1,10 +1,10 @@
 {
   "experiment": {
     "stage": 4,
-    "timestamp": "2026-08-19 10:22:17 UTC",
-    "elapsed_seconds": 5.7647,
-    "throughput_records_per_sec": 69.04,
-    "checkpoint_reused": false,
+    "timestamp": "2026-08-19 10:31:45 UTC",
+    "elapsed_seconds": 5.5515,
+    "throughput_records_per_sec": 71.69,
+    "checkpoint_reused": true,
     "status": "SUCCESS"
   },
   "configuration": {
@@ -32,7 +32,7 @@
     "torch_version": "2.11.0",
     "cuda_available": false,
     "cuda_version": null,
-    "git_commit_hash": "6e57c1310b8545fc41fe45b6512541158b28b877",
+    "git_commit_hash": "feb2975cf4536fd84a0fa1a4b5d67e0ed7956b00",
     "packages": {
       "numpy": "2.4.4",
       "transformers": "5.4.0",

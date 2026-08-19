@@ -1,13 +1,9 @@
 {
-  "stage": 1,
+  "stage": 2,
   "stage_name": "parsed-data stage",
-  "config_hash": "27916c5cf44fe137594d2131c34fe451",
+  "config_hash": "08aa84507397ef8e7abde59a5ef410bb",
   "status": "COMPLETED",
-  "timestamp": "2026-08-19 08:04:55 UTC",
-  "unix_timestamp": 1787126695.4954822,
-  "details": {
-    "num_records": 187,
-    "records_path": "artifacts/parsed/openstack/simple_system_independent/records.jsonl",
-    "metadata_path": "artifacts/parsed/openstack/simple_system_independent/metadata.json"
-  }
+  "timestamp": "2026-08-19 10:31:58 UTC",
+  "unix_timestamp": 1787135518.223687,
+  "details": {}
 }
