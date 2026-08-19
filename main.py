@@ -7,10 +7,7 @@ def main():
     args = parse_args()
 
     try:
-        runner = PipelineRunner(
-            base_output_dir=args.output_root,
-            results_dir=args.results_dir,
-        )
+        runner = PipelineRunner(output_dir=args.output_dir)
         result = runner.run_full_pipeline(
             dataset_id=args.dataset,
             parser_id=args.parser,

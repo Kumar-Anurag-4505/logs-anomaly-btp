@@ -23,11 +23,10 @@ class PipelineRunner:
     Enforces output validation, stage caching, Python logging, and reproducibility metadata tracking.
     """
 
-    def __init__(self, base_output_dir: str = "artifacts", results_dir: str = "results"):
-        self.artifact_manager = ArtifactManager(
-            base_output_dir=base_output_dir, results_dir=results_dir
-        )
-        self.checkpoint_manager = CheckpointManager(base_output_dir=base_output_dir)
+    def __init__(self, output_dir: str = "results"):
+        self.output_dir = output_dir
+        self.artifact_manager = ArtifactManager(base_output_dir=output_dir)
+        self.checkpoint_manager = CheckpointManager(base_output_dir=output_dir)
 
     def run_stage1(
         self,
@@ -45,7 +44,7 @@ class PipelineRunner:
             resume_stage=resume_stage,
             force=force,
         )
-        target_dir = self.artifact_manager.get_parsed_artifact_dir(
+        target_dir = self.artifact_manager.get_parsed_dir(
             dataset_name=res["dataset"], parser_name=res["parser"]
         )
         res["target_dir"] = target_dir
@@ -83,7 +82,7 @@ class PipelineRunner:
             resume_stage=resume_stage,
             force=force,
         )
-        target_dir = self.artifact_manager.get_embedding_artifact_dir(
+        target_dir = self.artifact_manager.get_embedding_dir(
             dataset_name=res["dataset"],
             parser_name=res["parser"],
             embedder_name=res["embedder"],
@@ -168,15 +167,15 @@ class PipelineRunner:
             stage3_config_hash=stage3_hash, window_size=window, stride=stride
         )
 
-        parsed_dir = self.artifact_manager.get_parsed_artifact_dir(
+        parsed_dir = self.artifact_manager.get_parsed_dir(
             dataset_name=loader.dataset_name, parser_name=parser.parser_name
         )
-        embedding_dir = self.artifact_manager.get_embedding_artifact_dir(
+        embedding_dir = self.artifact_manager.get_embedding_dir(
             dataset_name=loader.dataset_name,
             parser_name=parser.parser_name,
             embedder_name=embedder.model_name,
         )
-        sequence_dir = self.artifact_manager.get_sequence_artifact_dir(
+        sequence_dir = self.artifact_manager.get_sequence_dir(
             dataset_name=loader.dataset_name,
             parser_name=parser.parser_name,
             embedder_name=embedder.model_name,
@@ -328,10 +327,7 @@ class PipelineRunner:
             },
         }
 
-        run_results_dir = self.artifact_manager.save_run_results(
-            embedder_name=embedder.model_name,
-            parser_name=parser.parser_name,
-            dataset_name=loader.dataset_name,
+        run_results_dir = self.artifact_manager.save_run_summary(
             config_hash=stage4_hash,
             full_metadata=full_metadata,
             parsed_dir=parsed_dir,

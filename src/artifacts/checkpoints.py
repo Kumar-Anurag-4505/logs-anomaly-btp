@@ -20,7 +20,7 @@ class CheckpointManager:
     Reuses existing valid stage artifacts when configurations match.
     """
 
-    def __init__(self, base_output_dir: str = "artifacts"):
+    def __init__(self, base_output_dir: str = "results"):
         self.base_output_dir = base_output_dir
 
     @staticmethod

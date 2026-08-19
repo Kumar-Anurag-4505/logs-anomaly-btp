@@ -30,7 +30,7 @@ This pipeline establishes a clean **$Parser \times Embedding Model$** factorial 
                                │
                                ▼
                        Parsed Text Records
-                     (artifacts/parsed/...)
+                 (results/parsed/<dataset>/...)
                                │
                  ┌─────────────┴─────────────┐
                  ▼                           ▼
@@ -45,7 +45,7 @@ This pipeline establishes a clean **$Parser \times Embedding Model$** factorial 
                                │
                                ▼
                    Embedding Matrix [N, D]
-                   (artifacts/embeddings/...)
+               (results/embeddings/<dataset>/...)
                                │
                                ▼
                  Sliding Window Sequence Builder
@@ -53,12 +53,11 @@ This pipeline establishes a clean **$Parser \times Embedding Model$** factorial 
                                │
                                ▼
                Sequence Tensor [num_seq, w, D]
-                   (artifacts/sequences/...)
+                (results/sequences/<dataset>/...)
                                │
                                ▼
-                     Structured Run Output
-             (results/<embedding>/<parser>/<dataset>/
-                         run_<config_hash>/)
+                     Unified Experiment Runs
+                    (results/runs/run_<hash>/)
 ```
 
 ---
@@ -179,51 +178,61 @@ Parser 1 implements the exact system-independent preprocessing pipeline describe
 
 ---
 
-## 7. Results Directory Layout
+## 7. Unified Results Directory Layout
 
-Every run produces an isolated run directory under `results/<embedding>/<parser>/<dataset>/run_<config_hash>/`:
+All outputs, intermediate cached stages, and run logs are organized under a single **`results/`** root directory:
 
 ```text
 results/
-└── sbert/
-    └── simple_system_independent/
-        ├── hdfs/
-        │   └── run_c14f4096/
-        │       ├── raw_metadata.json
-        │       ├── parsed/
-        │       │   └── records.jsonl
-        │       ├── embeddings/
-        │       │   ├── embeddings.npy
-        │       │   └── index.jsonl
-        │       ├── sequences/
-        │       │   ├── sequences.npy
-        │       │   └── index.jsonl
-        │       ├── metadata/
-        │       │   ├── config.json
-        │       │   ├── dataset.json
-        │       │   ├── environment.json
-        │       │   ├── model.json
-        │       │   └── parser.json
-        │       └── logs/
-        │           └── run.log
-        └── openstack/
-            └── run_9065be8d/
-                └── ...
+├── parsed/
+│   ├── hdfs/simple_system_independent/
+│   │   ├── records.jsonl
+│   │   ├── metadata.json
+│   │   └── checkpoint.json
+│   └── openstack/simple_system_independent/
+│
+├── embeddings/
+│   ├── hdfs/simple_system_independent/sbert/
+│   │   ├── embeddings.npy
+│   │   ├── index_mapping.jsonl
+│   │   ├── metadata.json
+│   │   └── checkpoint.json
+│   └── ...
+│
+├── sequences/
+│   ├── hdfs/simple_system_independent/sbert/w20_s1/
+│   │   ├── sequences.npy
+│   │   ├── index_mapping.jsonl
+│   │   ├── metadata.json
+│   │   └── checkpoint.json
+│   └── ...
+│
+└── runs/
+    └── run_c14f4096/
+        ├── raw_metadata.json
+        ├── metadata/
+        │   ├── config.json
+        │   ├── dataset.json
+        │   ├── environment.json
+        │   ├── model.json
+        │   └── parser.json
+        └── logs/
+            └── run.log
 ```
 
 ---
 
 ## 8. Checkpoint & Resume Semantics
 
-The pipeline maintains 4 hierarchical stages:
+The pipeline maintains 4 hierarchical stages inside `results/`:
 - **Stage 1**: Dataset Loaded
-- **Stage 2**: Parsed Data (`artifacts/parsed/`)
-- **Stage 3**: Embeddings (`artifacts/embeddings/`)
-- **Stage 4**: Sequences (`artifacts/sequences/`)
+- **Stage 2**: Parsed Data (`results/parsed/`)
+- **Stage 3**: Embeddings (`results/embeddings/`)
+- **Stage 4**: Sequences (`results/sequences/`)
 
 If a stage output exists and its configuration signature (MD5 hash of dataset, parser settings, model parameters, window size, and stride) matches, the pipeline reuses the cached output.
 
-- **Cross-Run Reuse**: Running `HDFS + Parser 1 + SBERT` followed by `HDFS + Parser 1 + LogLM` reuses the Stage 2 parsed records artifact automatically.
+- **Cross-Run Reuse**: Running `HDFS + Parser 1 + SBERT` followed by `HDFS + Parser 1 + LogLM` reuses `results/parsed/hdfs/simple_system_independent/` automatically.
 - **Cache Invalidation**: Changing `--window` or `--stride` invalidates Stage 4 sequences while preserving Stage 3 embeddings.
 
 ---

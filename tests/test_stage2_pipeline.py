@@ -13,7 +13,6 @@ class TestStage2Pipeline(unittest.TestCase):
 
     def setUp(self):
         self.temp_dir = tempfile.mkdtemp()
-        self.artifacts_dir = os.path.join(self.temp_dir, "artifacts")
         self.results_dir = os.path.join(self.temp_dir, "results")
 
     def tearDown(self):
@@ -24,9 +23,7 @@ class TestStage2Pipeline(unittest.TestCase):
     def test_pipeline_stage2_hdfs(self, mock_get_embedder):
         mock_get_embedder.return_value = MockEmbedder(dim=16)
 
-        runner = PipelineRunner(
-            base_output_dir=self.artifacts_dir, results_dir=self.results_dir
-        )
+        runner = PipelineRunner(output_dir=self.results_dir)
 
         res1 = runner.run_stage2(
             dataset_id=1,

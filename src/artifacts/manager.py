@@ -9,45 +9,36 @@ from src.parsers.base import ParsedRecord
 class ArtifactManager:
     """
     Manages persistence and loading of parsed log records, embedding matrices,
-    sequence tensors, index mappings, metadata, and structured run outputs.
+    sequence tensors, index mappings, metadata, and experiment run outputs in a unified results directory.
     """
 
-    def __init__(self, base_output_dir: str = "artifacts", results_dir: str = "results"):
+    def __init__(self, base_output_dir: str = "results"):
         self.base_output_dir = base_output_dir
-        self.results_dir = results_dir
 
-    def get_parsed_artifact_dir(self, dataset_name: str, parser_name: str) -> str:
-        """Returns reusable directory path for parsed dataset artifacts."""
+    def get_parsed_dir(self, dataset_name: str, parser_name: str) -> str:
+        """Returns directory path for parsed dataset records."""
         return os.path.join(self.base_output_dir, "parsed", dataset_name, parser_name)
 
-    def get_embedding_artifact_dir(
+    def get_embedding_dir(
         self, dataset_name: str, parser_name: str, embedder_name: str
     ) -> str:
-        """Returns reusable directory path for embedding matrix artifacts."""
+        """Returns directory path for embedding matrix outputs."""
         return os.path.join(
             self.base_output_dir, "embeddings", dataset_name, parser_name, embedder_name
         )
 
-    def get_sequence_artifact_dir(
+    def get_sequence_dir(
         self, dataset_name: str, parser_name: str, embedder_name: str, window_size: int, stride: int
     ) -> str:
-        """Returns reusable directory path for sequence matrix artifacts."""
+        """Returns directory path for sequence matrix outputs."""
         window_str = f"w{window_size}_s{stride}"
         return os.path.join(
             self.base_output_dir, "sequences", dataset_name, parser_name, embedder_name, window_str
         )
 
-    def get_run_results_dir(
-        self, embedder_name: str, parser_name: str, dataset_name: str, config_hash: str
-    ) -> str:
-        """Returns run output directory under results/<embedding>/<parser>/<dataset>/run_<config_hash>/."""
-        return os.path.join(
-            self.results_dir,
-            embedder_name,
-            parser_name,
-            dataset_name,
-            f"run_{config_hash[:8]}",
-        )
+    def get_run_dir(self, config_hash: str) -> str:
+        """Returns experiment run directory path under results/runs/run_<config_hash>/."""
+        return os.path.join(self.base_output_dir, "runs", f"run_{config_hash[:8]}")
 
     def save_parsed_records(
         self,
@@ -108,25 +99,25 @@ class ArtifactManager:
         embeddings: np.ndarray,
         records: List[ParsedRecord],
         metadata: Dict[str, Any],
-        parsed_artifact_dir: str,
+        parsed_dir: str,
         target_dir: str,
     ) -> Tuple[str, str, str]:
         """Persists embedding matrix to .npy, index mapping JSONL, and metadata JSON."""
         os.makedirs(target_dir, exist_ok=True)
         npy_path = os.path.join(target_dir, "embeddings.npy")
         mapping_path = os.path.join(target_dir, "index_mapping.jsonl")
-        metadata_path = os.path.join(target_dir, "embedding_metadata.json")
+        metadata_path = os.path.join(target_dir, "metadata.json")
 
         np.save(npy_path, embeddings.astype(np.float32))
 
-        parsed_records_ref = os.path.join(parsed_artifact_dir, "records.jsonl")
+        parsed_records_ref = os.path.join(parsed_dir, "records.jsonl")
         with open(mapping_path, "w", encoding="utf-8") as f:
             for idx, rec in enumerate(records):
                 mapping_entry = {
                     "array_index": idx,
                     "record_id": rec.record_id,
                     "original_line_number": rec.original_line_number,
-                    "parsed_artifact_ref": parsed_records_ref,
+                    "parsed_record_ref": parsed_records_ref,
                 }
                 f.write(json.dumps(mapping_entry, ensure_ascii=False) + "\n")
 
@@ -139,7 +130,7 @@ class ArtifactManager:
         """Loads embeddings binary array, index mapping, and embedding metadata."""
         npy_path = os.path.join(target_dir, "embeddings.npy")
         mapping_path = os.path.join(target_dir, "index_mapping.jsonl")
-        metadata_path = os.path.join(target_dir, "embedding_metadata.json")
+        metadata_path = os.path.join(target_dir, "metadata.json")
 
         if not os.path.exists(npy_path):
             raise FileNotFoundError(f"Embeddings array file not found at: {npy_path}")
@@ -171,7 +162,7 @@ class ArtifactManager:
         os.makedirs(target_dir, exist_ok=True)
         npy_path = os.path.join(target_dir, "sequences.npy")
         mapping_path = os.path.join(target_dir, "index_mapping.jsonl")
-        metadata_path = os.path.join(target_dir, "sequence_metadata.json")
+        metadata_path = os.path.join(target_dir, "metadata.json")
 
         np.save(npy_path, sequences.astype(np.float32))
 
@@ -188,7 +179,7 @@ class ArtifactManager:
         """Loads sequence matrix, index mapping, and sequence metadata."""
         npy_path = os.path.join(target_dir, "sequences.npy")
         mapping_path = os.path.join(target_dir, "index_mapping.jsonl")
-        metadata_path = os.path.join(target_dir, "sequence_metadata.json")
+        metadata_path = os.path.join(target_dir, "metadata.json")
 
         if not os.path.exists(npy_path):
             raise FileNotFoundError(f"Sequence array file not found at: {npy_path}")
@@ -209,11 +200,8 @@ class ArtifactManager:
 
         return sequences, index_mappings, metadata
 
-    def save_run_results(
+    def save_run_summary(
         self,
-        embedder_name: str,
-        parser_name: str,
-        dataset_name: str,
         config_hash: str,
         full_metadata: Dict[str, Any],
         parsed_dir: str,
@@ -222,56 +210,25 @@ class ArtifactManager:
         log_filepath: str = None,
     ) -> str:
         """
-        Populates complete run results directory under results/<embedder>/<parser>/<dataset>/run_<hash>/.
-        Creates subdirectories: parsed/, embeddings/, sequences/, checkpoints/, metadata/, logs/.
+        Saves run summary report and configuration metadata under results/runs/run_<config_hash>/.
+        Pointers reference canonical output paths without duplicating binary files.
         """
-        run_dir = self.get_run_results_dir(
-            embedder_name=embedder_name,
-            parser_name=parser_name,
-            dataset_name=dataset_name,
-            config_hash=config_hash,
-        )
+        run_dir = self.get_run_dir(config_hash=config_hash)
 
-        subdirs = ["parsed", "embeddings", "sequences", "checkpoints", "metadata", "logs"]
-        for sub in subdirs:
-            os.makedirs(os.path.join(run_dir, sub), exist_ok=True)
+        os.makedirs(os.path.join(run_dir, "metadata"), exist_ok=True)
+        os.makedirs(os.path.join(run_dir, "logs"), exist_ok=True)
+
+        full_metadata["artifact_paths"] = {
+            "parsed_records": os.path.join(parsed_dir, "records.jsonl"),
+            "embeddings_matrix": os.path.join(embedding_dir, "embeddings.npy"),
+            "sequences_matrix": os.path.join(sequence_dir, "sequences.npy"),
+        }
 
         # 1. Save raw metadata
         with open(os.path.join(run_dir, "raw_metadata.json"), "w", encoding="utf-8") as f:
             json.dump(full_metadata, f, indent=2, ensure_ascii=False)
 
-        # 2. Copy/link parsed records if available
-        if os.path.exists(os.path.join(parsed_dir, "records.jsonl")):
-            shutil.copy2(
-                os.path.join(parsed_dir, "records.jsonl"),
-                os.path.join(run_dir, "parsed", "records.jsonl"),
-            )
-
-        # 3. Copy/link embeddings
-        if os.path.exists(os.path.join(embedding_dir, "embeddings.npy")):
-            shutil.copy2(
-                os.path.join(embedding_dir, "embeddings.npy"),
-                os.path.join(run_dir, "embeddings", "embeddings.npy"),
-            )
-        if os.path.exists(os.path.join(embedding_dir, "index_mapping.jsonl")):
-            shutil.copy2(
-                os.path.join(embedding_dir, "index_mapping.jsonl"),
-                os.path.join(run_dir, "embeddings", "index.jsonl"),
-            )
-
-        # 4. Copy/link sequences
-        if os.path.exists(os.path.join(sequence_dir, "sequences.npy")):
-            shutil.copy2(
-                os.path.join(sequence_dir, "sequences.npy"),
-                os.path.join(run_dir, "sequences", "sequences.npy"),
-            )
-        if os.path.exists(os.path.join(sequence_dir, "index_mapping.jsonl")):
-            shutil.copy2(
-                os.path.join(sequence_dir, "index_mapping.jsonl"),
-                os.path.join(run_dir, "sequences", "index.jsonl"),
-            )
-
-        # 5. Save structured metadata split
+        # 2. Save metadata splits
         with open(os.path.join(run_dir, "metadata", "config.json"), "w", encoding="utf-8") as f:
             json.dump(full_metadata.get("configuration", {}), f, indent=2, ensure_ascii=False)
         with open(os.path.join(run_dir, "metadata", "environment.json"), "w", encoding="utf-8") as f:
@@ -283,7 +240,7 @@ class ArtifactManager:
         with open(os.path.join(run_dir, "metadata", "model.json"), "w", encoding="utf-8") as f:
             json.dump(full_metadata.get("embedder", {}), f, indent=2, ensure_ascii=False)
 
-        # 6. Copy run log if present
+        # 3. Copy run log if present
         if log_filepath and os.path.exists(log_filepath):
             shutil.copy2(log_filepath, os.path.join(run_dir, "logs", "run.log"))
 

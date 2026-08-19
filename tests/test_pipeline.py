@@ -11,7 +11,6 @@ class TestPipeline(unittest.TestCase):
 
     def setUp(self):
         self.temp_dir = tempfile.mkdtemp()
-        self.artifacts_dir = os.path.join(self.temp_dir, "artifacts")
         self.results_dir = os.path.join(self.temp_dir, "results")
 
     def tearDown(self):
@@ -22,9 +21,7 @@ class TestPipeline(unittest.TestCase):
     def test_pipeline_hdfs_stage1(self, mock_get_embedder):
         mock_get_embedder.return_value = MockEmbedder(dim=16)
 
-        runner = PipelineRunner(
-            base_output_dir=self.artifacts_dir, results_dir=self.results_dir
-        )
+        runner = PipelineRunner(output_dir=self.results_dir)
 
         res1 = runner.run_stage1(dataset_id=1, parser_id=1, force=True)
         self.assertEqual(res1["status"], "SUCCESS")
@@ -34,7 +31,6 @@ class TestPipeline(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(res1["target_dir"], "records.jsonl")))
         self.assertTrue(os.path.exists(os.path.join(res1["target_dir"], "checkpoint.json")))
 
-        # Second run: should reuse cached parsed records
         res2 = runner.run_stage1(dataset_id=1, parser_id=1, force=False)
         self.assertEqual(res2["status"], "SUCCESS")
         self.assertTrue(res2["metadata"]["experiment"]["checkpoint_reused"])
@@ -43,9 +39,7 @@ class TestPipeline(unittest.TestCase):
     def test_pipeline_openstack_stage1(self, mock_get_embedder):
         mock_get_embedder.return_value = MockEmbedder(dim=16)
 
-        runner = PipelineRunner(
-            base_output_dir=self.artifacts_dir, results_dir=self.results_dir
-        )
+        runner = PipelineRunner(output_dir=self.results_dir)
 
         res = runner.run_stage1(dataset_id=2, parser_id=1, force=True)
         self.assertEqual(res["status"], "SUCCESS")
@@ -58,9 +52,7 @@ class TestPipeline(unittest.TestCase):
     def test_pipeline_resume_option(self, mock_get_embedder):
         mock_get_embedder.return_value = MockEmbedder(dim=16)
 
-        runner = PipelineRunner(
-            base_output_dir=self.artifacts_dir, results_dir=self.results_dir
-        )
+        runner = PipelineRunner(output_dir=self.results_dir)
 
         runner.run_stage1(dataset_id=1, parser_id=1, force=True)
 

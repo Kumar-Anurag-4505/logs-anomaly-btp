@@ -135,16 +135,10 @@ EXAMPLES
         help="Optional custom path to input raw log file.",
     )
     parser.add_argument(
-        "--output-root",
-        type=str,
-        default="artifacts",
-        help="Base directory for persisting reusable research artifacts and checkpoints (default: 'artifacts').",
-    )
-    parser.add_argument(
-        "--results-dir",
+        "--output-dir",
         type=str,
         default="results",
-        help="Base directory for persisting experiment run results (default: 'results').",
+        help="Unified directory for persisting outputs, checkpoints, and run results (default: 'results').",
     )
     parser.add_argument(
         "--resume",
