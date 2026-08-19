@@ -1,0 +1,16 @@
+{
+  "stage": 2,
+  "stage_name": "embedding stage",
+  "config_hash": "edaa4faa776cc01a6236bbcb63695ac3",
+  "status": "COMPLETED",
+  "timestamp": "2026-08-19 09:53:15 UTC",
+  "unix_timestamp": 1787133195.962034,
+  "details": {
+    "num_embeddings": 398,
+    "embedding_dimension": 384,
+    "npy_path": "artifacts/embeddings/hdfs/simple_system_independent/sbert/embeddings.npy",
+    "mapping_path": "artifacts/embeddings/hdfs/simple_system_independent/sbert/index_mapping.jsonl",
+    "metadata_path": "artifacts/embeddings/hdfs/simple_system_independent/sbert/embedding_metadata.json",
+    "result_report_path": "results/stage2/hdfs_simple_system_independent_sbert.json"
+  }
+}

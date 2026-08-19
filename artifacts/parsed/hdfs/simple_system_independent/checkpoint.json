@@ -1,0 +1,13 @@
+{
+  "stage": 1,
+  "stage_name": "parsed-data stage",
+  "config_hash": "111dcdfd15ba63f5914a4039683350d7",
+  "status": "COMPLETED",
+  "timestamp": "2026-08-19 08:04:36 UTC",
+  "unix_timestamp": 1787126676.346071,
+  "details": {
+    "num_records": 398,
+    "records_path": "artifacts/parsed/hdfs/simple_system_independent/records.jsonl",
+    "metadata_path": "artifacts/parsed/hdfs/simple_system_independent/metadata.json"
+  }
+}
