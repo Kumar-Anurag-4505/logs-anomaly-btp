@@ -123,3 +123,26 @@ class ValidationManager:
 
         if np.isinf(sequences).any():
             raise ValueError("Sequence tensor contains Inf values!")
+
+    @staticmethod
+    def validate_model_output(x_hat: np.ndarray, expected_shape: tuple) -> None:
+        """Validates Stage 5 Autoencoder reconstruction outputs."""
+        if x_hat.shape != expected_shape:
+            raise ValueError(
+                f"Reconstructed tensor shape mismatch: Expected {expected_shape}, got {x_hat.shape}"
+            )
+        if np.isnan(x_hat).any():
+            raise ValueError("Reconstructed sequence tensor contains NaN values!")
+        if np.isinf(x_hat).any():
+            raise ValueError("Reconstructed sequence tensor contains Inf values!")
+
+    @staticmethod
+    def validate_evaluation_output(eval_results: dict) -> None:
+        """Validates Stage 6 Anomaly evaluation metrics."""
+        required_keys = ["threshold", "predicted_anomalies", "reconstruction_errors", "predictions"]
+        for k in required_keys:
+            if k not in eval_results:
+                raise ValueError(f"Evaluation output missing required key '{k}'")
+        if eval_results["threshold"] < 0:
+            raise ValueError(f"Detection threshold cannot be negative: {eval_results['threshold']}")
+

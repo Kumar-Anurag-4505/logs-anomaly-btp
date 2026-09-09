@@ -1,7 +1,7 @@
 import json
 import os
 import shutil
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from src.parsers.base import ParsedRecord
 
@@ -36,7 +36,26 @@ class ArtifactManager:
             self.base_output_dir, "sequences", dataset_name, parser_name, embedder_name, window_str
         )
 
+    def get_model_dir(
+        self, dataset_name: str, parser_name: str, embedder_name: str, target_name: Optional[str] = None
+    ) -> str:
+        """Returns directory path for trained model checkpoints."""
+        domain_tag = f"cross_{dataset_name}_to_{target_name}" if target_name else f"single_{dataset_name}"
+        return os.path.join(
+            self.base_output_dir, "models", domain_tag, parser_name, embedder_name
+        )
+
+    def get_eval_dir(
+        self, dataset_name: str, parser_name: str, embedder_name: str, target_name: Optional[str] = None
+    ) -> str:
+        """Returns directory path for evaluation outputs."""
+        domain_tag = f"cross_{dataset_name}_to_{target_name}" if target_name else f"single_{dataset_name}"
+        return os.path.join(
+            self.base_output_dir, "evaluations", domain_tag, parser_name, embedder_name
+        )
+
     def get_run_dir(self, config_hash: str) -> str:
+
         """Returns experiment run directory path under results/runs/run_<config_hash>/."""
         return os.path.join(self.base_output_dir, "runs", f"run_{config_hash[:8]}")
 

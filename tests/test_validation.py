@@ -54,6 +54,27 @@ class TestValidation(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "window size mismatch"):
             ValidationManager.validate_sequences(seqs, expected_window_size=20, expected_dim=16)
 
+    def test_validate_model_output(self):
+        x_hat = np.random.randn(10, 20, 16).astype(np.float32)
+        ValidationManager.validate_model_output(x_hat, (10, 20, 16))
+
+        with self.assertRaisesRegex(ValueError, "shape mismatch"):
+            ValidationManager.validate_model_output(x_hat, (10, 15, 16))
+
+    def test_validate_evaluation_output(self):
+        valid_eval = {
+            "threshold": 0.5,
+            "predicted_anomalies": 2,
+            "reconstruction_errors": [0.1, 0.6],
+            "predictions": [0, 1],
+        }
+        ValidationManager.validate_evaluation_output(valid_eval)
+
+        invalid_eval = {"threshold": 0.5}
+        with self.assertRaisesRegex(ValueError, "missing required key"):
+            ValidationManager.validate_evaluation_output(invalid_eval)
+
 
 if __name__ == "__main__":
     unittest.main()
+

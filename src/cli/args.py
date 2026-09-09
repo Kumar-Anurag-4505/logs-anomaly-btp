@@ -18,39 +18,36 @@ NUMERIC MAPPING REFERENCE & PIPELINE HYPERPARAMETERS
    1 : HDFS (data/HDFS/HDFS_2k.log)
    2 : OpenStack (data/OpenStack/OpenStack_2k.log)
 
-2. Parser Selectors (--parser):
+2. Target Dataset for Cross-System (--target-dataset):
+   1 : HDFS (data/HDFS/HDFS_2k.log)
+   2 : OpenStack (data/OpenStack/OpenStack_2k.log)
+
+3. Parser Selectors (--parser):
    1 : LogDLR Simple System-Independent Parser (content extraction + lowercase + non-alpha removal)
 
-3. Embedding Model Selectors (--embedding):
+4. Embedding Model Selectors (--embedding):
    1 : Sentence-BERT (default model: sentence-transformers/all-MiniLM-L6-v2)
    2 : LogLM Hidden-State Research Adapter (LLaMA-based model: lunyiliu/LogLM)
-
-4. Token Pooling Strategies (--pooling):
-   mean       : Attention-mask-aware mean pooling over valid tokens (default)
-   max        : Max pooling over valid tokens
-   cls        : First token [CLS] vector
-   last_token : Vector of the last valid token
 
 5. Stage Resume Identifiers (--resume):
    0 : Start pipeline from scratch (default)
    1 : Parsed-data stage (LogDLR parser output)
    2 : Embedding stage (SBERT / LogLM embedding matrix)
    3 : Sequence stage (Sliding-window sequence matrix)
+   4 : Model training stage (LogDLR Autoencoder checkpoint)
+   5 : Anomaly detection evaluation stage
 
 ======================================================================
 EXAMPLES
 ======================================================================
-  # Run baseline SBERT pipeline on HDFS with window=20, stride=1:
-  python main.py --dataset 1 --parser 1 --embedding 1 --window 20 --stride 1 --seed 42
+  # Run baseline SBERT single-system autoencoder pipeline on HDFS:
+  python main.py --dataset 1 --parser 1 --embedding 1 --window 20 --stride 1 --epochs 20
 
-  # Run LogLM pipeline with deduplication acceleration and GPU device:
-  python main.py --dataset 1 --parser 1 --embedding 2 --device cuda --deduplicate
+  # Run Cross-System LogDLR (Source: HDFS -> Target: OpenStack) with domain adaptation:
+  python main.py --dataset 1 --target-dataset 2 --parser 1 --embedding 1 --epochs 30 --beta 1.0
 
-  # Resume execution from embedding stage:
-  python main.py --dataset 1 --embedding 1 --resume 2
-
-  # Force complete recomputation of all pipeline stages:
-  python main.py --dataset 2 --embedding 1 --force
+  # Resume execution from sequence stage and train:
+  python main.py --dataset 1 --embedding 1 --resume 3 --epochs 20
 """,
     )
 
@@ -59,6 +56,12 @@ EXAMPLES
         type=int,
         required=True,
         help="Numeric identifier for dataset selection (1=HDFS, 2=OpenStack).",
+    )
+    parser.add_argument(
+        "--target-dataset",
+        type=int,
+        default=None,
+        help="Optional numeric identifier for target system dataset in cross-system training (1=HDFS, 2=OpenStack).",
     )
     parser.add_argument(
         "--parser",
@@ -88,7 +91,7 @@ EXAMPLES
         "--batch-size",
         type=int,
         default=32,
-        help="Batch size for embedding vector inference (default: 32).",
+        help="Batch size for embedding and model training (default: 32).",
     )
     parser.add_argument(
         "--max-length",
@@ -100,7 +103,7 @@ EXAMPLES
         "--device",
         type=str,
         default="cpu",
-        help="Device selector for embedding inference (e.g. 'cpu', 'cuda', 'mps') (default: 'cpu').",
+        help="Device selector for embedding inference and model training (e.g. 'cpu', 'cuda', 'mps') (default: 'cpu').",
     )
     parser.add_argument(
         "--dtype",
@@ -135,6 +138,12 @@ EXAMPLES
         help="Optional custom path to input raw log file.",
     )
     parser.add_argument(
+        "--target-data-path",
+        type=str,
+        default=None,
+        help="Optional custom path to target raw log file for cross-system training.",
+    )
+    parser.add_argument(
         "--output-dir",
         type=str,
         default="results",
@@ -144,8 +153,8 @@ EXAMPLES
         "--resume",
         type=int,
         default=0,
-        choices=[0, 1, 2, 3],
-        help="Stage identifier to resume execution from (0=start, 1=parsed, 2=embeddings, 3=sequences).",
+        choices=[0, 1, 2, 3, 4, 5],
+        help="Stage identifier to resume execution from (0=start, 1=parsed, 2=embeddings, 3=sequences, 4=model, 5=eval).",
     )
     parser.add_argument(
         "--force",
@@ -162,5 +171,65 @@ EXAMPLES
         action="store_true",
         help="Enable unique text content deduplication during encoding to accelerate throughput.",
     )
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        default=20,
+        help="Number of training epochs for LogDLR autoencoder (default: 20).",
+    )
+    parser.add_argument(
+        "--lr",
+        type=float,
+        default=1e-4,
+        help="Learning rate for Adam optimizer (default: 0.0001).",
+    )
+    parser.add_argument(
+        "--num-layers",
+        type=int,
+        default=4,
+        help="Number of Transformer layers in encoder and decoder (default: 4).",
+    )
+    parser.add_argument(
+        "--num-heads",
+        type=int,
+        default=16,
+        help="Number of multi-head attention heads (default: 16).",
+    )
+    parser.add_argument(
+        "--latent-dim",
+        type=int,
+        default=512,
+        help="Bottleneck latent dimension d_z (default: 512).",
+    )
+    parser.add_argument(
+        "--dim-feedforward",
+        type=int,
+        default=1024,
+        help="Dimension of Transformer feedforward layer (default: 1024).",
+    )
+    parser.add_argument(
+        "--alpha",
+        type=float,
+        default=0.1,
+        help="Weight of L2 latent regularization L_EM in autoencoder loss (default: 0.1).",
+    )
+    parser.add_argument(
+        "--beta",
+        type=float,
+        default=1.0,
+        help="Weight of domain-adversarial loss L_D in cross-system training (default: 1.0).",
+    )
+    parser.add_argument(
+        "--percentile",
+        type=float,
+        default=99.0,
+        help="Percentile threshold for unsupervised anomaly detection fallback (default: 99.0).",
+    )
+    parser.add_argument(
+        "--skip-training",
+        action="store_true",
+        help="Skip Autoencoder training and stop after Stage 4 sequences.",
+    )
 
     return parser.parse_args()
+
