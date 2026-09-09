@@ -102,7 +102,7 @@ mkdir -p data/HDFS data/OpenStack
 
 To automatically populate sample datasets from LogHub, execute:
 ```bash
-python scripts/populate_sample_datasets.py
+python scripts/download_datasets.py
 ```
 
 ---

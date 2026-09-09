@@ -85,7 +85,7 @@ class CheckpointManager:
                 ckpt_data = json.load(f)
 
             if (
-                ckpt_data.get("stage") >= required_stage
+                ckpt_data.get("stage") == required_stage
                 and ckpt_data.get("config_hash") == config_hash
                 and ckpt_data.get("status") == "COMPLETED"
             ):
